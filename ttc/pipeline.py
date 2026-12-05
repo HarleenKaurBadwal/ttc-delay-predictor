@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import subprocess
 from datetime import date
@@ -24,7 +25,10 @@ def main() -> None:
     p.add_argument("--fast", action="store_true")
     p.add_argument("--since-year", type=int, default=2023)
     args = p.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    log = logging.getLogger("pipeline")
 
+    log.info("step 1/3: data (%s)", "synthetic" if args.synthetic else "downloading from Toronto Open Data + ECCC")
     if args.synthetic:
         from ttc.synthetic import generate
 
@@ -35,8 +39,10 @@ def main() -> None:
         download_subway_delays(args.since_year)
         download_weather(date(args.since_year, 1, 1))
 
+    log.info("step 2/3: dbt build (models + data-quality tests)")
     run_dbt("build")
 
+    log.info("step 3/3: training and comparing models")
     from ttc.train import train
 
     train(fast=args.fast, folds=3 if args.fast else 5)

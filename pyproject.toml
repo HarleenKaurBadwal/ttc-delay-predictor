@@ -1,9 +1,13 @@
 [tool.ruff]
 line-length = 130
-target-version = "py311"
+target-version = "py39"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# Pydantic evaluates these annotations at runtime; `X | None` fails on Python 3.9.
+"api/main.py" = ["UP007", "UP045"]

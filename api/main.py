@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 
 import duckdb
 import joblib
@@ -31,10 +31,10 @@ class DelayRequest(BaseModel):
     timestamp: datetime = Field(examples=["2025-01-15T08:15:00"])
     bound: Literal["N", "S", "E", "W", "UNKNOWN"] = "UNKNOWN"
     delay_code: str = Field("UNKNOWN", examples=["MUATC"], description="TTC delay code, if known")
-    temp_c: float | None = Field(None, examples=[-6.0])
-    precip_mm: float | None = Field(None, examples=[1.2])
-    wind_kmh: float | None = Field(None, examples=[25])
-    visibility_km: float | None = Field(None, examples=[5])
+    temp_c: Optional[float] = Field(None, examples=[-6.0])
+    precip_mm: Optional[float] = Field(None, examples=[1.2])
+    wind_kmh: Optional[float] = Field(None, examples=[25])
+    visibility_km: Optional[float] = Field(None, examples=[5])
     is_snow: bool = False
     is_rain: bool = False
 

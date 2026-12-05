@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import UTC, datetime
+import logging
+from datetime import datetime, timezone
 
 import duckdb
 import joblib
@@ -31,10 +32,17 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import StratifiedKFold, cross_val_predict, cross_validate
 from sklearn.pipeline import Pipeline
-from xgboost import XGBClassifier
 
 from ttc import config
 from ttc.features import build_features, build_preprocessor
+
+log = logging.getLogger(__name__)
+
+try:  # On macOS XGBoost needs the OpenMP runtime (libomp); train without it rather than crash.
+    from xgboost import XGBClassifier
+except Exception as exc:  # ImportError, or XGBoostError when libomp.dylib is missing
+    XGBClassifier = None
+    log.warning("XGBoost unavailable, skipping it (%s). On macOS: `brew install libomp`.", str(exc).splitlines()[0])
 
 SCORING = {"f1": "f1", "roc_auc": "roc_auc", "pr_auc": "average_precision",
            "precision": "precision", "recall": "recall"}
@@ -50,16 +58,18 @@ def load_training_data(db_path=config.WAREHOUSE_PATH) -> pd.DataFrame:
 
 def candidate_models(pos_weight: float, fast: bool = False) -> dict:
     n = 100 if fast else 300
-    return {
+    models = {
         "logistic_regression": LogisticRegression(max_iter=2000, class_weight="balanced", C=0.5),
         "random_forest": RandomForestClassifier(n_estimators=n, min_samples_leaf=5, class_weight="balanced_subsample",
                                                 n_jobs=-1, random_state=config.RANDOM_STATE),
         "hist_gradient_boosting": HistGradientBoostingClassifier(max_iter=n, learning_rate=0.06, class_weight="balanced",
                                                                  random_state=config.RANDOM_STATE),
-        "xgboost": XGBClassifier(n_estimators=n, max_depth=5, learning_rate=0.06, subsample=0.9, colsample_bytree=0.8,
-                                 scale_pos_weight=pos_weight, eval_metric="logloss", n_jobs=-1,
-                                 random_state=config.RANDOM_STATE),
     }
+    if XGBClassifier is not None:
+        models["xgboost"] = XGBClassifier(n_estimators=n, max_depth=5, learning_rate=0.06, subsample=0.9,
+                                          colsample_bytree=0.8, scale_pos_weight=pos_weight, eval_metric="logloss",
+                                          n_jobs=-1, random_state=config.RANDOM_STATE)
+    return models
 
 
 def _md_table(rows: list[dict]) -> str:
@@ -91,6 +101,7 @@ def train(fast: bool = False, folds: int = 5) -> dict:
             row[f"{key}_std"] = float(res[f"test_{key}"].std())
         rows.append(row)
         pipes[name] = pipe
+        log.info("CV %s ...", name)
         print(f"{name:24s} F1={row['f1_mean']:.3f}  AUC={row['roc_auc_mean']:.3f}")
 
     rows.sort(key=lambda r: r["roc_auc_mean"], reverse=True)
@@ -120,7 +131,7 @@ def train(fast: bool = False, folds: int = 5) -> dict:
     joblib.dump({"pipeline": final, "threshold": threshold, "model_name": best_name}, config.MODEL_PATH)
 
     metrics = {
-        "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "n_rows": int(len(df)), "n_train": int(split), "n_test": int(len(df) - split),
         "data_start": str(df["incident_ts"].min()), "data_end": str(df["incident_ts"].max()),
         "long_delay_rate": float(y_all.mean()), "cv_folds": folds,

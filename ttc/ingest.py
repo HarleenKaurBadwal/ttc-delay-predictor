@@ -97,6 +97,7 @@ def download_subway_delays(since_year: int = 2023) -> list[Path]:
             continue
         log.info("downloading: %s", name)
         df = normalise_delays(_resource_frame(res))
+        log.info("  %s rows", f"{len(df):,}")
         path = config.RAW_DELAYS_DIR / f"subway_{_snake(name)}.csv"
         df.to_csv(path, index=False)
         state["resources"][res["id"]] = res.get("last_modified")
@@ -152,6 +153,7 @@ def download_weather(start: date, end: date | None = None) -> list[Path]:
             "format": "csv", "stationID": config.ECCC_STATION_ID, "Year": y, "Month": m,
             "Day": 1, "timeframe": 1, "submit": "Download Data",
         }
+        log.info("weather %s", key)
         resp = requests.get(config.ECCC_BULK_URL, params=params, timeout=TIMEOUT)
         resp.raise_for_status()
         df = normalise_weather(pd.read_csv(io.StringIO(resp.content.decode("utf-8-sig"))))
