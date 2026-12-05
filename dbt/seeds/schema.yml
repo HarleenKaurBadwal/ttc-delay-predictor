@@ -1,0 +1,9 @@
+version: 2
+seeds:
+  - name: delay_code_categories
+    description: Maps the first letter of a TTC delay code to an incident category.
+    columns:
+      - name: code_prefix
+        tests: [unique, not_null]
+      - name: incident_category
+        tests: [unique, not_null]

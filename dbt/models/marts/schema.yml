@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: fct_delay_incidents
+    description: One row per subway incident with a non-zero delay; the training table for the model.
+    columns:
+      - name: incident_id
+        tests: [unique, not_null]
+      - name: incident_ts
+        tests: [not_null]
+      - name: line
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['YU', 'BD', 'SHP', 'SRT']
+      - name: incident_category
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('delay_code_categories')
+                field: incident_category
+              config:
+                where: "incident_category <> 'unknown'"
+      - name: min_delay
+        tests:
+          - between:
+              arguments: {min_value: 1, max_value: 1440}
+      - name: is_long_delay
+        tests: [not_null]

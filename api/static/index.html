@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTC Delay Predictor</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e4e2dd; --red:#da291c; --accent:#da291c; --ok:#1f7a4d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:20px 32px; display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; letter-spacing:.2px; }
+  header h1 span { color:var(--red); }
+  header p { margin:0; color:#b9b9be; font-size:13px; }
+  main { max-width:1180px; margin:0 auto; padding:24px; display:grid; gap:20px; grid-template-columns:repeat(12,1fr); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; }
+  .span-12{grid-column:span 12} .span-7{grid-column:span 7} .span-5{grid-column:span 5} .span-4{grid-column:span 4} .span-6{grid-column:span 6}
+  @media (max-width:900px){ .span-7,.span-5,.span-4,.span-6{grid-column:span 12} }
+  h2 { margin:0 0 12px; font-size:15px; font-weight:600; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .kpi .v { font-size:26px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .kpi .l { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; }
+  th,td { text-align:right; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th:first-child,td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
+  tr.best td { font-weight:600; } tr.best td:first-child::after { content:" ★"; color:var(--red); }
+  form { display:grid; grid-template-columns:1fr 1fr; gap:10px 12px; }
+  label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
+  input,select { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
+  .row-full { grid-column:span 2; } .checks { display:flex; gap:18px; align-items:center; }
+  .checks label { flex-direction:row; align-items:center; gap:6px; color:var(--ink); font-size:14px; }
+  button { grid-column:span 2; font:inherit; font-weight:600; padding:10px; border:0; border-radius:6px; background:var(--red); color:#fff; cursor:pointer; }
+  button:hover { filter:brightness(.92); }
+  #result { margin-top:16px; padding:16px; border-radius:8px; background:var(--bg); display:none; }
+  #result .p { font-size:34px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .verdict { font-weight:600; } .verdict.long { color:var(--red); } .verdict.short { color:var(--ok); }
+  .meter { height:8px; background:var(--line); border-radius:4px; position:relative; margin:10px 0 4px; }
+  .meter .fill { height:100%; border-radius:4px; background:var(--red); }
+  .meter .thr { position:absolute; top:-4px; width:2px; height:16px; background:var(--ink); }
+  .bars .b { display:grid; grid-template-columns:110px 1fr 52px; align-items:center; gap:8px; font-size:13px; margin:5px 0; }
+  .bars .track { background:var(--bg); border-radius:3px; height:16px; }
+  .bars .fillb { background:var(--red); height:100%; border-radius:3px; opacity:.85; }
+  .bars .num { text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); }
+  svg text { font:11px system-ui,sans-serif; fill:var(--muted); }
+  .muted { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TTC <span>Delay</span> Predictor</h1>
+  <p>Will this subway delay last more than 10 minutes? · <a href="/docs" style="color:#fff">API docs</a></p>
+</header>
+<main>
+  <section class="card span-12"><div class="kpis" id="kpis"></div></section>
+
+  <section class="card span-7">
+    <h2>Model comparison <span class="muted" id="cvnote"></span></h2>
+    <table id="cmp"><thead><tr><th>Model</th><th>F1</th><th>ROC AUC</th><th>PR AUC</th><th>Precision</th><th>Recall</th></tr></thead><tbody></tbody></table>
+    <p class="muted" id="holdout"></p>
+  </section>
+
+  <section class="card span-5">
+    <h2>Predict a delay</h2>
+    <form id="f">
+      <label>Line<select name="line" id="line"></select></label>
+      <label>Station<select name="station" id="station"></select></label>
+      <label>Date &amp; time<input type="datetime-local" name="timestamp" id="ts" required></label>
+      <label>Direction<select name="bound" id="bound"></select></label>
+      <label class="row-full">Delay code (optional)<select name="delay_code" id="code"></select></label>
+      <label>Temperature °C<input type="number" step="0.1" name="temp_c" value="-5"></label>
+      <label>Precipitation mm<input type="number" step="0.1" min="0" name="precip_mm" value="0"></label>
+      <label>Wind km/h<input type="number" step="1" min="0" name="wind_kmh" value="15"></label>
+      <label>Visibility km<input type="number" step="0.1" min="0" name="visibility_km" value="20"></label>
+      <div class="checks row-full"><label><input type="checkbox" name="is_snow"> Snowing</label><label><input type="checkbox" name="is_rain"> Raining</label></div>
+      <button type="submit">Predict</button>
+    </form>
+    <div id="result"></div>
+  </section>
+
+  <section class="card span-12">
+    <h2>Share of delays over 10 minutes, by hour of day</h2>
+    <div id="hourchart"></div>
+  </section>
+  <section class="card span-4"><h2>By line</h2><div class="bars" id="byline"></div></section>
+  <section class="card span-4"><h2>By weather</h2><div class="bars" id="byweather"></div></section>
+  <section class="card span-4"><h2>Stations with most long delays</h2><div class="bars" id="bystation"></div></section>
+</main>
+
+<script>
+const pct = (x, d = 1) => (100 * x).toFixed(d) + "%";
+const fmt = (x) => x.toFixed(3);
+const LINE_NAMES = { YU: "Line 1 Yonge-University", BD: "Line 2 Bloor-Danforth", SHP: "Line 4 Sheppard", SRT: "Line 3 Scarborough RT" };
+let OPTIONS = null;
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+  return r.json();
+}
+
+function bars(el, rows, labelKey, maxRate) {
+  const max = maxRate || Math.max(...rows.map(r => r.rate));
+  el.innerHTML = rows.map(r => `<div class="b" title="${r.n.toLocaleString()} incidents"><span>${LINE_NAMES[r[labelKey]] ? r[labelKey] : r[labelKey]}</span>
+    <div class="track"><div class="fillb" style="width:${(100 * r.rate / max).toFixed(1)}%"></div></div><span class="num">${pct(r.rate)}</span></div>`).join("");
+}
+
+function hourChart(el, rows) {
+  const W = 1100, H = 200, P = { l: 40, r: 10, t: 10, b: 24 };
+  const max = Math.max(...rows.map(r => r.rate)) * 1.1;
+  const bw = (W - P.l - P.r) / 24;
+  const y = v => H - P.b - (v / max) * (H - P.t - P.b);
+  const ticks = [0, max / 2, max].map(v => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="#e4e2dd"/><text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end">${pct(v, 0)}</text>`).join("");
+  const rects = rows.map(r => `<rect x="${P.l + r.hour * bw + 2}" y="${y(r.rate)}" width="${bw - 4}" height="${H - P.b - y(r.rate)}" fill="#da291c" opacity=".85" rx="2"><title>${r.hour}:00 — ${pct(r.rate)} of ${r.n.toLocaleString()} incidents</title></rect>
+    <text x="${P.l + r.hour * bw + bw / 2}" y="${H - 8}" text-anchor="middle">${r.hour}</text>`).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Long delay share by hour">${ticks}${rects}</svg>`;
+}
+
+function fillStations() {
+  const line = document.getElementById("line").value;
+  document.getElementById("station").innerHTML = (OPTIONS.stations_by_line[line] || []).map(s => `<option>${s}</option>`).join("");
+}
+
+async function init() {
+  try {
+    const [m, s, o] = await Promise.all([getJSON("/metrics"), getJSON("/stats"), getJSON("/options")]);
+    OPTIONS = o;
+    document.getElementById("kpis").innerHTML = [
+      ["Incidents", m.n_rows.toLocaleString()], ["Over 10 min", pct(m.long_delay_rate)],
+      ["Best model", m.best_model.replace(/_/g, " ")], ["Hold-out AUC", fmt(m.holdout.roc_auc)], ["Hold-out F1", fmt(m.holdout.f1)],
+      ["Data range", m.data_start.slice(0, 7) + " → " + m.data_end.slice(0, 7)],
+    ].map(([l, v]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+    document.getElementById("cvnote").textContent = `· ${m.cv_folds}-fold CV, mean ± sd`;
+    document.querySelector("#cmp tbody").innerHTML = m.cv_results.map(r => `<tr class="${r.model === m.best_model ? "best" : ""}">
+      <td>${r.model.replace(/_/g, " ")}</td><td>${fmt(r.f1_mean)} <span class="muted">± ${fmt(r.f1_std)}</span></td>
+      <td>${fmt(r.roc_auc_mean)} <span class="muted">± ${fmt(r.roc_auc_std)}</span></td><td>${fmt(r.pr_auc_mean)}</td>
+      <td>${fmt(r.precision_mean)}</td><td>${fmt(r.recall_mean)}</td></tr>`).join("");
+    document.getElementById("holdout").textContent = `Time-based hold-out (latest ${m.n_test.toLocaleString()} incidents): F1 ${fmt(m.holdout.f1)}, ROC AUC ${fmt(m.holdout.roc_auc)}, PR AUC ${fmt(m.holdout.pr_auc)}. Decision threshold ${fmt(m.threshold)}, tuned for F1 on out-of-fold predictions.`;
+
+    hourChart(document.getElementById("hourchart"), s.by_hour);
+    const maxRate = Math.max(...[...s.by_line, ...s.by_weather, ...s.top_stations].map(r => r.rate));
+    bars(document.getElementById("byline"), s.by_line, "line", maxRate);
+    bars(document.getElementById("byweather"), s.by_weather, "weather", maxRate);
+    bars(document.getElementById("bystation"), s.top_stations, "station", maxRate);
+
+    document.getElementById("line").innerHTML = Object.keys(o.stations_by_line).sort().map(l => `<option value="${l}">${LINE_NAMES[l] || l}</option>`).join("");
+    document.getElementById("bound").innerHTML = ["UNKNOWN", "N", "S", "E", "W"].map(b => `<option>${b}</option>`).join("");
+    document.getElementById("code").innerHTML = `<option value="UNKNOWN">Unknown</option>` + o.delay_codes.filter(c => c !== "UNKNOWN").map(c => `<option>${c}</option>`).join("");
+    document.getElementById("line").addEventListener("change", fillStations);
+    fillStations();
+    const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    document.getElementById("ts").value = now.toISOString().slice(0, 16);
+  } catch (e) {
+    document.getElementById("kpis").innerHTML = `<p>Couldn't load model data: ${e.message}</p>`;
+  }
+}
+
+document.getElementById("f").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const body = Object.fromEntries(fd.entries());
+  for (const k of ["temp_c", "precip_mm", "wind_kmh", "visibility_km"]) body[k] = body[k] === "" ? null : Number(body[k]);
+  body.is_snow = fd.has("is_snow"); body.is_rain = fd.has("is_rain");
+  const el = document.getElementById("result");
+  el.style.display = "block";
+  try {
+    const r = await getJSON("/predict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    el.innerHTML = `<div class="p">${pct(r.probability_long_delay)}</div>
+      <div class="meter"><div class="fill" style="width:${pct(r.probability_long_delay)}"></div><div class="thr" style="left:${pct(r.threshold)}" title="decision threshold"></div></div>
+      <div class="verdict ${r.is_long_delay ? "long" : "short"}">${r.is_long_delay ? "Likely a long delay (over 10 min)" : "Likely a short delay (10 min or less)"}</div>
+      <div class="muted">Chance of a delay over 10 minutes · threshold ${pct(r.threshold)} · ${r.model.replace(/_/g, " ")}</div>`;
+  } catch (e) { el.textContent = "Prediction failed: " + e.message; }
+});
+init();
+</script>
+</body>
+</html>

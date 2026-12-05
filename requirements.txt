@@ -1,0 +1,13 @@
+# Core pipeline (ingest, dbt, training)
+pandas>=2.2
+numpy>=1.26
+requests>=2.31
+openpyxl>=3.1
+duckdb>=1.1
+dbt-duckdb>=1.9
+scikit-learn>=1.5
+xgboost>=2.1
+joblib>=1.4
+# API
+fastapi>=0.115
+uvicorn[standard]>=0.30

@@ -1,0 +1,6 @@
+code_prefix,incident_category,description
+E,equipment,Rolling stock / vehicle equipment
+M,miscellaneous,"Miscellaneous (passengers, unauthorized persons, medical)"
+P,plant,Track / signals / plant infrastructure
+S,security,Security and disorderly patrons
+T,transportation,Operations / transportation staff

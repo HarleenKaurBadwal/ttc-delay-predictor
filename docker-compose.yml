@@ -1,0 +1,51 @@
+# docker compose up --build
+#   api      -> http://localhost:8000   (dashboard + /docs)
+#   airflow  -> http://localhost:8080   (user "admin", password printed in the airflow logs)
+#
+# First run: `docker compose run --rm pipeline` builds data + model so the API has something to serve.
+
+x-env: &ttc-env
+  TTC_DATA_DIR: /opt/ttc/data
+  TTC_ARTIFACTS_DIR: /opt/ttc/artifacts
+  TTC_PROJECT_ROOT: /opt/ttc
+
+services:
+  pipeline:
+    build: .
+    profiles: ["oneoff"]
+    user: root
+    environment:
+      <<: *ttc-env
+      SYNTHETIC: ${SYNTHETIC:-false}
+    working_dir: /opt/ttc
+    volumes:
+      - ./:/opt/ttc
+    command: >
+      sh -c 'if [ "$$SYNTHETIC" = "true" ]; then python -m ttc.pipeline --synthetic; else python -m ttc.pipeline; fi'
+
+  api:
+    build: .
+    environment:
+      TTC_DATA_DIR: /app/data
+      TTC_ARTIFACTS_DIR: /app/artifacts
+    ports: ["8000:8000"]
+    volumes:
+      - ./data:/app/data:ro
+      - ./artifacts:/app/artifacts:ro
+    restart: unless-stopped
+
+  airflow:
+    image: apache/airflow:2.10.5-python3.12
+    command: standalone
+    environment:
+      <<: *ttc-env
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/ttc/airflow/dags
+      _PIP_ADDITIONAL_REQUIREMENTS: "dbt-duckdb>=1.9 duckdb>=1.1 scikit-learn>=1.5 xgboost>=2.1 openpyxl>=3.1"
+    ports: ["8080:8080"]
+    volumes:
+      - ./:/opt/ttc
+      - airflow-home:/opt/airflow
+
+volumes:
+  airflow-home:

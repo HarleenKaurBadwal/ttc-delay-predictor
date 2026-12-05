@@ -1,0 +1,40 @@
+version: 2
+
+models:
+  - name: stg_subway_delays
+    description: Cleaned, typed and de-duplicated TTC subway delay log.
+    columns:
+      - name: incident_id
+        description: Hash of the incident's fields; duplicates in the source collapse to one row.
+        tests: [unique, not_null]
+      - name: incident_ts
+        tests: [not_null, not_in_future]
+      - name: line
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['YU', 'BD', 'SHP', 'SRT', 'OTHER']
+      - name: bound
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['N', 'S', 'E', 'W']
+      - name: min_delay
+        tests: [not_null, non_negative]
+      - name: min_gap
+        tests: [non_negative]
+
+  - name: stg_weather_hourly
+    description: Hourly weather, one row per hour.
+    columns:
+      - name: weather_hour
+        tests: [unique, not_null]
+      - name: temp_c
+        tests:
+          - between:
+              arguments: {min_value: -45, max_value: 45}
+      - name: precip_mm
+        tests: [non_negative]
+      - name: wind_kmh
+        tests: [non_negative]
