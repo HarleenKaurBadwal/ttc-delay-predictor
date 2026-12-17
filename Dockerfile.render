@@ -1,0 +1,23 @@
+# Render deployment: trains the model on real TTC delay + weather data during the build,
+# then serves the dashboard and API. The regular Dockerfile (used in CI) is unchanged.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
+    TTC_DATA_DIR=/app/data TTC_ARTIFACTS_DIR=/app/artifacts
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 curl && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY ttc ./ttc
+COPY api ./api
+COPY dbt ./dbt
+
+# Ingest Toronto Open Data + ECCC weather, build dbt models and tests, train and pick the best model
+RUN mkdir -p data artifacts && python -m ttc.pipeline
+
+RUN useradd --create-home app && chown -R app /app
+USER app
+
+CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
