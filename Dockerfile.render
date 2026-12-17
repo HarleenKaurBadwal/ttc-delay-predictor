@@ -15,7 +15,8 @@ COPY api ./api
 COPY dbt ./dbt
 
 # Ingest Toronto Open Data + ECCC weather, build dbt models and tests, train and pick the best model
-RUN mkdir -p data artifacts && python -m ttc.pipeline
+# --fast: fewer trees and 3 CV folds, so training fits in the free build machine
+RUN mkdir -p data artifacts && python -m ttc.pipeline --fast
 
 RUN useradd --create-home app && chown -R app /app
 USER app
