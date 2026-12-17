@@ -23,6 +23,8 @@ from ttc import config
 
 log = logging.getLogger(__name__)
 TIMEOUT = 60
+# Some open-data portals reject the default python-requests user agent from cloud hosts.
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -62,7 +64,7 @@ def normalise_delays(df: pd.DataFrame) -> pd.DataFrame:
 
 def _resource_frame(resource: dict) -> pd.DataFrame:
     url = resource["url"]
-    resp = requests.get(url, timeout=TIMEOUT)
+    resp = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
     fmt = (resource.get("format") or "").upper()
     if fmt == "XLSX" and not resource.get("datastore_active"):
@@ -74,7 +76,7 @@ def _resource_frame(resource: dict) -> pd.DataFrame:
 def download_subway_delays(since_year: int = 2023) -> list[Path]:
     """Fetch every delay resource from ``since_year`` onward that changed since the last run."""
     meta = requests.get(
-        f"{config.CKAN_BASE}/package_show", params={"id": config.SUBWAY_PACKAGE_ID}, timeout=TIMEOUT
+        f"{config.CKAN_BASE}/package_show", params={"id": config.SUBWAY_PACKAGE_ID}, headers=HEADERS, timeout=TIMEOUT
     )
     meta.raise_for_status()
     resources = meta.json()["result"]["resources"]
@@ -92,7 +94,7 @@ def download_subway_delays(since_year: int = 2023) -> list[Path]:
             continue
         if not (is_datastore_dump or is_yearly_xlsx):
             continue  # skip duplicate CSV/JSON/XML copies of the datastore resource
-        if state["resources"].get(res["id"]) == res.get("last_modified"):
+        if res.get("last_modified") and state["resources"].get(res["id"]) == res.get("last_modified"):
             log.info("unchanged, skipping: %s", name)
             continue
         log.info("downloading: %s", name)
@@ -154,9 +156,13 @@ def download_weather(start: date, end: date | None = None) -> list[Path]:
             "Day": 1, "timeframe": 1, "submit": "Download Data",
         }
         log.info("weather %s", key)
-        resp = requests.get(config.ECCC_BULK_URL, params=params, timeout=TIMEOUT)
+        resp = requests.get(config.ECCC_BULK_URL, params=params, headers=HEADERS, timeout=TIMEOUT)
         resp.raise_for_status()
-        df = normalise_weather(pd.read_csv(io.StringIO(resp.content.decode("utf-8-sig"))))
+        text = resp.content.decode("utf-8-sig", errors="replace")
+        if not text.lstrip().startswith('"Longitude'):
+            log.warning("weather %s: unexpected response, skipping: %r", key, text[:200])
+            continue
+        df = normalise_weather(pd.read_csv(io.StringIO(text)))
         path = config.RAW_WEATHER_DIR / f"weather_{key}.csv"
         df.to_csv(path, index=False)
         written.append(path)
