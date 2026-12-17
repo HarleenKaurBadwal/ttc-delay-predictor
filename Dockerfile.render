@@ -4,6 +4,8 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     TTC_DATA_DIR=/app/data TTC_ARTIFACTS_DIR=/app/artifacts
+# The build machine reports more CPUs than it can use; cap threads so XGBoost/joblib do not stall.
+ENV OMP_NUM_THREADS=1 LOKY_MAX_CPU_COUNT=1
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 curl && rm -rf /var/lib/apt/lists/*
